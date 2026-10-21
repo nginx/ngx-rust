@@ -242,7 +242,15 @@ fn generate_binding(nginx: &NginxSource) {
 
     // Functions that we need for macro and inline fn reimplementations in the nginx-sys itself.
     let macro_dependencies: &[_] = if env::var("CARGO_CFG_WINDOWS").is_ok() {
-        &["SwitchToThread"]
+        &[
+            "FILE_ATTRIBUTE_DIRECTORY",
+            "STD_OUTPUT_HANDLE",
+            "STD_ERROR_HANDLE",
+            "CloseHandle",
+            "GetFileInformationByHandle",
+            "GetStdHandle",
+            "SwitchToThread",
+        ]
     } else {
         &["(f|l)?stat", "fstatat", "random"]
     };
@@ -256,7 +264,7 @@ fn generate_binding(nginx: &NginxSource) {
         .allowlist_var("[Aa][Nn][Gg][Ii][Ee]_.*")
         .allowlist_var("[Tt][Ee][Nn][Gg][Ii][Nn][Ee]_.*")
         // ...and a couple of symbols we need in nginx-sys.
-        .allowlist_function(macro_dependencies.join("|"))
+        .allowlist_item(macro_dependencies.join("|"))
         // Reimplemented in nginx-sys as functions returning ngx_fd_t on all platforms.
         .blocklist_item("ngx_std(out|err)")
         .parse_callbacks(callbacks)
