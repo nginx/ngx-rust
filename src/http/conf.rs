@@ -41,16 +41,22 @@ pub trait HttpModuleConfExt {
 impl HttpModuleConfExt for crate::ffi::ngx_http_conf_ctx_t {
     #[inline]
     unsafe fn http_main_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         NonNull::new(unsafe { *self.main_conf.add(module.ctx_index) }.cast())
     }
 
     #[inline]
     unsafe fn http_server_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         NonNull::new(unsafe { *self.srv_conf.add(module.ctx_index) }.cast())
     }
 
     #[inline]
     unsafe fn http_location_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         NonNull::new(unsafe { *self.loc_conf.add(module.ctx_index) }.cast())
     }
 }
@@ -78,6 +84,8 @@ impl HttpModuleConfExt for crate::ffi::ngx_conf_t {
 
     #[inline]
     unsafe fn http_server_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         let conf_ctx = self.ctx.cast::<ngx_http_conf_ctx_t>();
         unsafe {
             let conf_ctx = conf_ctx.as_ref()?;
@@ -129,16 +137,22 @@ impl HttpModuleConfExt for ngx_http_core_srv_conf_t {
 impl HttpModuleConfExt for ngx_http_request_t {
     #[inline]
     unsafe fn http_main_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         NonNull::new(unsafe { *self.main_conf.add(module.ctx_index) }.cast())
     }
 
     #[inline]
     unsafe fn http_server_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         NonNull::new(unsafe { *self.srv_conf.add(module.ctx_index) }.cast())
     }
 
     #[inline]
     unsafe fn http_location_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         NonNull::new(unsafe { *self.loc_conf.add(module.ctx_index) }.cast())
     }
 }
@@ -146,6 +160,8 @@ impl HttpModuleConfExt for ngx_http_request_t {
 impl HttpModuleConfExt for ngx_http_upstream_srv_conf_t {
     #[inline]
     unsafe fn http_server_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        debug_assert_eq!(module.type_, nginx_sys::NGX_HTTP_MODULE);
+
         let conf = self.srv_conf;
         if conf.is_null() {
             return None;

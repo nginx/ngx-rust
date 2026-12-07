@@ -39,6 +39,8 @@ impl CoreModuleConfExt for crate::ffi::ngx_cycle_t {
             return None;
         }
 
+        debug_assert_eq!(module.type_, nginx_sys::NGX_CORE_MODULE);
+
         let conf_ctx = NonNull::new(self.conf_ctx)?;
         let conf = unsafe { *conf_ctx.as_ptr().add(module.index) };
         NonNull::new(conf.cast())
