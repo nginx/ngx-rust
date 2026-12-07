@@ -48,6 +48,11 @@ impl StreamModuleServerConfExt for ngx_stream_conf_ctx_t {
 impl StreamModuleMainConfExt for ngx_cycle_t {
     #[inline]
     unsafe fn stream_main_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        if !crate::core::module_is_loaded(self, module) {
+            // no module in cycle->old_cycle
+            return None;
+        }
+
         let stream_conf =
             unsafe { self.conf_ctx.add(nginx_sys::ngx_stream_module.index).as_ref()? };
         let conf_ctx = (*stream_conf).cast::<ngx_stream_conf_ctx_t>();

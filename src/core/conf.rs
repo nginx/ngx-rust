@@ -34,6 +34,11 @@ pub trait CoreModuleConfExt {
 impl CoreModuleConfExt for crate::ffi::ngx_cycle_t {
     #[inline]
     unsafe fn core_main_conf_unchecked<T>(&self, module: &ngx_module_t) -> Option<NonNull<T>> {
+        if !module_is_loaded(self, module) {
+            // no module in cycle->old_cycle
+            return None;
+        }
+
         let conf_ctx = NonNull::new(self.conf_ctx)?;
         let conf = unsafe { *conf_ctx.as_ptr().add(module.index) };
         NonNull::new(conf.cast())
@@ -82,6 +87,30 @@ impl CoreModule for NgxCoreModule {
 
 unsafe impl CoreModuleMainConf for NgxCoreModule {
     type MainConf = ngx_core_conf_t;
+}
+
+/// Checks if module is present in the specified cycle.
+///
+/// The check may fail on old_cycle if a dynamic module was loaded in the current config.
+pub fn module_is_loaded(cycle: &crate::ffi::ngx_cycle_t, module: &ngx_module_t) -> bool {
+    let mut m = cycle.modules;
+    if m.is_null() {
+        return false;
+    }
+
+    // SAFETY: cycle.modules is an array of valid, properly aligned ngx_module_t pointers
+    // terminated by NULL.
+    unsafe {
+        while !(*m).is_null() {
+            if core::ptr::eq(*m, module) {
+                return true;
+            }
+
+            m = m.add(1);
+        }
+    }
+
+    false
 }
 
 #[cfg(test)]
