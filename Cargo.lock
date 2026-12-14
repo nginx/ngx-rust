@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "nginx-src"
-version = "1.30.0+1.30.4"
+version = "1.30.0+1.30.9"
 dependencies = [
  "duct",
  "flate2",
