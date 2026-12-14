@@ -3,6 +3,7 @@ MODULE_NAMES	= \
 	ngx_http_async_module \
 	ngx_http_curl_module \
 	ngx_http_shared_dict_module \
+	ngx_http_subrequest_module \
 	ngx_http_upstream_custom_module
 
 # Target names used by cargo build.
@@ -10,6 +11,7 @@ TARGET_NAMES	= \
 	async \
 	curl \
 	shared_dict \
+	subrequest \
 	upstream
 
 # extra arguments (e.g. --features) for cargo build
