@@ -55,7 +55,7 @@ jobs:
           - name: FreeBSD
             version: "15.1"
           - name: NetBSD
-            version: "11.0"
+            version: "11.1"
         nginx-ref:
           - master
         build:
