@@ -19,7 +19,7 @@ pub fn cstr_to_path(val: &core::ffi::CStr) -> Option<PathBuf> {
     #[cfg(unix)]
     let str = std::ffi::OsStr::from_bytes(val.to_bytes());
     #[cfg(not(unix))]
-    let str = std::str::from_utf8(val.to_bytes()).ok()?;
+    let str = core::str::from_utf8(val.to_bytes()).ok()?;
 
     Some(PathBuf::from(str))
 }
