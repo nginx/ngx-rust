@@ -22,6 +22,19 @@
 //! > shared between two processes. — end note]
 //!
 //! In practice, this recommendation is applied in all the implementations that matter to us.
+//!
+//! # Abnormal worker exit
+//!
+//! [`RwLock`] does not record which process holds it, so nothing releases it when a worker is
+//! killed or crashes while holding a guard. After a lost write guard, every process that needs the
+//! lock spins forever; after a lost read guard, every writer does. That includes workers started by
+//! a configuration reload that keeps the zone. `ngx_rwlock_*` in nginx has the same limitation.
+//!
+//! The mutex of a slab pool does not have this problem: when a worker exits, the master process
+//! releases the slab pool mutexes it still held. See [`SlabPool::lock`]. This does not guarantee
+//! that the data is consistent: the worker may have died halfway through an update.
+//!
+//! [`SlabPool::lock`]: crate::core::SlabPool::lock
 use core::sync::atomic::{self, Ordering};
 
 use nginx_sys::ngx_sched_yield;
@@ -35,6 +48,8 @@ type NgxAtomic = atomic::AtomicUsize;
 pub struct RawSpinlock(NgxAtomic);
 
 /// Reader-writer lock over an atomic variable, based on the nginx rwlock implementation.
+///
+/// See [`crate::sync`] for limitations and safety considerations.
 pub type RwLock<T> = lock_api::RwLock<RawSpinlock, T>;
 
 /// RAII structure used to release the shared read access of a lock when dropped.
