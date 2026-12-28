@@ -72,7 +72,8 @@ unsafe impl lock_api::RawRwLock for RawSpinlock {
             }
 
             if unsafe { nginx_sys::ngx_ncpu > 1 } {
-                for n in 0..NGX_RWLOCK_SPIN {
+                let mut n = 1;
+                while n < NGX_RWLOCK_SPIN {
                     for _ in 0..n {
                         core::hint::spin_loop()
                     }
@@ -80,6 +81,8 @@ unsafe impl lock_api::RawRwLock for RawSpinlock {
                     if self.try_lock_shared() {
                         return;
                     }
+
+                    n <<= 1;
                 }
             }
 
@@ -108,7 +111,8 @@ unsafe impl lock_api::RawRwLock for RawSpinlock {
             }
 
             if unsafe { nginx_sys::ngx_ncpu > 1 } {
-                for n in 0..NGX_RWLOCK_SPIN {
+                let mut n = 1;
+                while n < NGX_RWLOCK_SPIN {
                     for _ in 0..n {
                         core::hint::spin_loop()
                     }
@@ -116,6 +120,8 @@ unsafe impl lock_api::RawRwLock for RawSpinlock {
                     if self.try_lock_exclusive() {
                         return;
                     }
+
+                    n <<= 1;
                 }
             }
 
