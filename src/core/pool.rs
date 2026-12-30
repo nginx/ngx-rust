@@ -200,25 +200,37 @@ impl Pool {
         Some(MemoryBuffer::from_ngx_buf(buf))
     }
 
-    /// Adds a cleanup handler for a value in the memory pool.
+    /// Allocates memory for a value and adds a cleanup handler to the memory pool.
     ///
-    /// Returns `Ok(())` if the cleanup handler is successfully added, or `Err(())` if the cleanup
-    /// handler cannot be added.
+    /// The value is created by calling the provided closure `f`. If allocation fails,
+    /// the closure is not called.
+    ///
+    /// Returns `Ok(NonNull<T>)` if the allocation and cleanup handler addition are successful,
+    /// or `Err(AllocError)` if allocation fails.
     ///
     /// # Safety
-    /// This function is marked as unsafe because it involves raw pointer manipulation.
-    unsafe fn add_cleanup_for_value<T>(&self, value: *mut T) -> Result<(), ()> {
-        let cln = unsafe { ngx_pool_cleanup_add(self.0.as_ptr(), 0) };
-        if cln.is_null() {
-            return Err(());
+    /// The returned pointer must not outlive the pool, must not be freed manually
+    /// (as it has a cleanup handler), and must not be accessed after the pool is destroyed.
+    /// In case of types with non-standard alignment, the returned pointer may not be properly
+    /// aligned.
+    pub unsafe fn allocate_with_cleanup<T, F: FnOnce() -> T>(
+        &self,
+        f: F,
+    ) -> Result<NonNull<T>, AllocError> {
+        let cln = unsafe {
+            ngx_pool_cleanup_add(self.0.as_ptr(), mem::size_of::<T>()).as_mut().ok_or(AllocError)?
+        };
+        // 'data' may be NULL only if `T` is zero-sized. In that case, no real value is stored,
+        // so we can just use the cleanup structure itself as a placeholder.
+        // Note that zero-sized `T` may implement `Drop`, and this implementation will be
+        // called at cleanup time.
+        if cln.data.is_null() {
+            cln.data = ptr::from_mut(cln).cast();
         }
-
-        unsafe {
-            (*cln).handler = Some(cleanup_type::<T>);
-            (*cln).data = value as *mut c_void;
-        }
-
-        Ok(())
+        cln.handler = Some(cleanup_type::<T>);
+        // `data` points to the memory allocated for the value by `ngx_pool_cleanup_add()`
+        unsafe { ptr::write(cln.data as *mut T, f()) };
+        NonNull::new(cln.data.cast()).ok_or(AllocError)
     }
 
     /// Allocates memory from the pool of the specified size.
@@ -274,13 +286,10 @@ impl Pool {
     /// allocation or cleanup handler addition fails.
     pub fn allocate<T>(&self, value: T) -> *mut T {
         unsafe {
-            let p = self.alloc(mem::size_of::<T>()) as *mut T;
-            ptr::write(p, value);
-            if self.add_cleanup_for_value(p).is_err() {
-                ptr::drop_in_place(p);
-                return ptr::null_mut();
-            };
-            p
+            match self.allocate_with_cleanup(|| value) {
+                Err(_) => ptr::null_mut(),
+                Ok(mut ptr) => ptr.as_mut(),
+            }
         }
     }
 
@@ -321,15 +330,13 @@ impl Pool {
 
 /// Cleanup handler for a specific type `T`.
 ///
-/// This function is called when cleaning up a value of type `T` in an FFI context.
+/// This function is used as a type-specific cleanup handler for the `Pool`.
+/// The handler is added to the pool's cleanup chain when allocating a value of type `T`
+/// with a cleanup. It is called when the pool is destroyed or when the value is removed,
+/// and it drops the value of type `T`.
 ///
 /// # Safety
-/// This function is marked as unsafe due to the raw pointer manipulation and the assumption that
-/// `data` is a valid pointer to `T`.
-///
-/// # Arguments
-///
-/// * `data` - A raw pointer to the value of type `T` to be cleaned up.
+/// `data` should be a valid, writable, and properly aligned pointer to `T`.
 unsafe extern "C" fn cleanup_type<T>(data: *mut c_void) {
     unsafe {
         ptr::drop_in_place(data as *mut T);
