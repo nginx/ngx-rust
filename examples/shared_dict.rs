@@ -12,7 +12,9 @@ use nginx_sys::{
     ngx_shared_memory_add, ngx_shm_zone_t, ngx_str_t,
 };
 use ngx::collections::RbTreeMap;
-use ngx::core::{NGX_CONF_ERROR, NGX_CONF_OK, NgxStr, NgxString, Pool, SlabPool, Status};
+use ngx::core::{
+    NGX_CONF_ERROR, NGX_CONF_OK, NgxStr, NgxString, Pool, SlabPool, Status, ngx_process,
+};
 use ngx::http::{HttpModule, HttpModuleMainConf};
 use ngx::{ngx_conf_log_error, ngx_log_debug, ngx_string};
 
@@ -261,10 +263,10 @@ extern "C" fn ngx_http_shared_dict_get_variable(
 
     ngx_log_debug!(
         unsafe { (*r.connection).log },
-        "shared dict: get \"{}\" -> {:?} w:{} p:{}",
+        "shared dict: get \"{}\" -> {:?} {:?} p:{}",
         key,
         value.as_ref().map(|x| unsafe { NgxStr::from_ngx_str(*x) }),
-        unsafe { nginx_sys::ngx_worker },
+        ngx_process(),
         unsafe { nginx_sys::ngx_pid },
     );
 
@@ -306,9 +308,9 @@ extern "C" fn ngx_http_shared_dict_set_variable(
 
         ngx_log_debug!(
             unsafe { (*r.connection).log },
-            "shared dict: delete \"{}\" w:{} p:{}",
+            "shared dict: delete \"{}\" {:?} p:{}",
             key,
-            unsafe { nginx_sys::ngx_worker },
+            ngx_process(),
             unsafe { nginx_sys::ngx_pid },
         );
 
@@ -326,10 +328,10 @@ extern "C" fn ngx_http_shared_dict_set_variable(
 
         ngx_log_debug!(
             unsafe { (*r.connection).log },
-            "shared dict: set \"{}\" -> \"{}\" w:{} p:{}",
+            "shared dict: set \"{}\" -> \"{}\" {:?} p:{}",
             key,
             value,
-            unsafe { nginx_sys::ngx_worker },
+            ngx_process(),
             unsafe { nginx_sys::ngx_pid },
         );
 

@@ -225,7 +225,7 @@ extern "C" fn ngx_http_async_commands_set_enable(
 
 fn ngx_http_async_runtime() -> &'static Runtime {
     // Should not be called from the master process
-    assert_ne!(unsafe { ngx::ffi::ngx_process }, ngx::ffi::NGX_PROCESS_MASTER);
+    assert_ne!(ngx::core::ngx_process(), ngx::core::NgxProcess::Master);
 
     static RUNTIME: OnceLock<Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
