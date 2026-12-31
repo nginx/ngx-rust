@@ -469,8 +469,12 @@ impl Request {
 
     /// Iterate over headers_out
     /// each header item is (&str, &str) (borrowed)
+    ///
+    /// Headers that were removed from the response are left out. NGINX keeps them in the list with
+    /// a zero `hash`, and does not send them.
     pub fn headers_out_iterator(&self) -> NgxListIterator<'_> {
-        unsafe { list_iterator(&self.0.headers_out.headers) }
+        let iter = unsafe { list_iterator(&self.0.headers_out.headers) };
+        NgxListIterator { skip_removed: true, ..iter }
     }
 }
 
@@ -519,6 +523,9 @@ impl fmt::Debug for Request {
 pub struct NgxListIterator<'a> {
     part: Option<ListPart<'a>>,
     i: ngx_uint_t,
+    // Only for response headers. In a request, a zero hash does not mean that the header was
+    // removed: it is also the hash of a name without any valid character.
+    skip_removed: bool,
 }
 struct ListPart<'a> {
     raw: &'a ngx_list_part_t,
@@ -541,7 +548,7 @@ impl<'a> From<&'a ngx_list_part_t> for ListPart<'a> {
 ///
 /// The caller has provided a valid [`ngx_str_t`] which can be dereferenced validly.
 pub unsafe fn list_iterator(list: &ngx_list_t) -> NgxListIterator<'_> {
-    NgxListIterator { part: Some((&list.part).into()), i: 0 }
+    NgxListIterator { part: Some((&list.part).into()), i: 0, skip_removed: false }
 }
 
 // iterator for ngx_list_t
@@ -553,20 +560,21 @@ impl<'a> Iterator for NgxListIterator<'a> {
     type Item = (&'a NgxStr, &'a NgxStr);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let part = self.part.as_mut()?;
-        if self.i >= part.arr.len() {
-            if let Some(next_part_raw) = unsafe { part.raw.next.as_ref() } {
-                // loop back
-                *part = next_part_raw.into();
+        loop {
+            let part = self.part.as_mut()?;
+            let Some(header) = part.arr.get(self.i) else {
+                self.part = unsafe { part.raw.next.as_ref() }.map(ListPart::from);
                 self.i = 0;
-            } else {
-                self.part = None;
-                return None;
+                continue;
+            };
+            self.i += 1;
+            if self.skip_removed && header.hash == 0 {
+                continue;
             }
+            return unsafe {
+                Some((NgxStr::from_ngx_str(header.key), NgxStr::from_ngx_str(header.value)))
+            };
         }
-        let header = &part.arr[self.i];
-        self.i += 1;
-        unsafe { Some((NgxStr::from_ngx_str(header.key), NgxStr::from_ngx_str(header.value))) }
     }
 }
 
@@ -825,6 +833,7 @@ enum MethodInner {
 #[cfg(test)]
 mod tests {
     use core::mem::MaybeUninit;
+    use core::ptr;
 
     extern crate alloc;
     use alloc::vec::Vec;
@@ -858,5 +867,51 @@ mod tests {
         let req = unsafe { Request::from_ngx_http_request(&raw mut r) };
         let statuses: Vec<_> = req.upstream_states().iter().map(|s| s.status).collect();
         assert_eq!(statuses, [502, 200]);
+    }
+
+    /// A header as NGINX has it in a list. A zero `hash` marks a removed response header.
+    fn header(key: &'static str, hash: ngx_uint_t) -> ngx_table_elt_t {
+        let mut h: ngx_table_elt_t = unsafe { MaybeUninit::zeroed().assume_init() };
+        h.hash = hash;
+        h.key = ngx_str_t { len: key.len(), data: key.as_ptr().cast_mut() };
+        h
+    }
+
+    fn part(headers: &mut [ngx_table_elt_t], next: *mut ngx_list_part_t) -> ngx_list_part_t {
+        ngx_list_part_t { elts: headers.as_mut_ptr().cast(), nelts: headers.len(), next }
+    }
+
+    fn keys(iter: NgxListIterator<'_>) -> Vec<&[u8]> {
+        iter.map(|(key, _)| key.as_bytes()).collect()
+    }
+
+    #[test]
+    fn headers_out_iterator_skips_removed_headers() {
+        let mut r: ngx_http_request_t = unsafe { MaybeUninit::zeroed().assume_init() };
+
+        // Removed headers at both ends of a part, and a part with nothing else.
+        let mut first = [header("a", 0), header("b", 1), header("c", 0)];
+        let mut second = [header("d", 0)];
+        let mut third = [header("e", 1), header("f", 0)];
+        let mut third = part(&mut third, ptr::null_mut());
+        let mut second = part(&mut second, &raw mut third);
+        r.headers_out.headers.part = part(&mut first, &raw mut second);
+
+        // SAFETY: `r` and the lists outlive `req`, and only `headers_out` is read.
+        let req = unsafe { Request::from_ngx_http_request(&raw mut r) };
+        assert_eq!(keys(req.headers_out_iterator()), [b"b", b"e"]);
+    }
+
+    #[test]
+    fn headers_in_iterator_keeps_headers_with_zero_hash() {
+        let mut r: ngx_http_request_t = unsafe { MaybeUninit::zeroed().assume_init() };
+
+        // What `ignore_invalid_headers off` lets through, and `proxy_pass` passes on.
+        let mut headers = [header("host", 1), header("@", 0)];
+        r.headers_in.headers.part = part(&mut headers, ptr::null_mut());
+
+        // SAFETY: `r` and the list outlive `req`, and only `headers_in` is read.
+        let req = unsafe { Request::from_ngx_http_request(&raw mut r) };
+        assert_eq!(keys(req.headers_in_iterator()), [&b"host"[..], b"@"]);
     }
 }
