@@ -315,8 +315,12 @@ impl Request {
     }
 
     /// Set HTTP status of response.
+    ///
+    /// This also drops a status line copied from an upstream response, which would otherwise be
+    /// sent in place of the new status.
     pub fn set_status(&mut self, status: HTTPStatus) {
         self.0.headers_out.status = status.into();
+        self.0.headers_out.status_line.len = 0;
     }
 
     /// Add header to the `headers_in` object.
@@ -830,7 +834,19 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
-    use crate::ffi::{ngx_array_t, ngx_http_upstream_state_t};
+    use crate::ffi::{ngx_array_t, ngx_http_upstream_state_t, ngx_str_t};
+
+    #[test]
+    fn set_status_drops_upstream_status_line() {
+        let mut r: ngx_http_request_t = unsafe { MaybeUninit::zeroed().assume_init() };
+        r.headers_out.status = 200;
+        r.headers_out.status_line = ngx_str_t { len: 6, data: c"200 OK".as_ptr() as *mut _ };
+
+        unsafe { Request::from_ngx_http_request(&raw mut r) }.set_status(HTTPStatus::FORBIDDEN);
+
+        assert_eq!(r.headers_out.status, 403);
+        assert_eq!(r.headers_out.status_line.len, 0);
+    }
 
     #[test]
     fn upstream_states_lists_each_attempt_in_order() {
