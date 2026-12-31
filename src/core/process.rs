@@ -41,3 +41,19 @@ pub fn ngx_process() -> NgxProcess {
         x => NgxProcess::Unknown(x),
     }
 }
+
+/// Returns `true` if the current worker process is shutting down.
+///
+/// After a configuration reload, the old workers keep running until their requests are finished,
+/// and so do their timers. A periodic task should check this each time it wakes up, and stop: its
+/// counterpart in a new worker has already taken over.
+///
+/// Call this from the main thread of the process only.
+pub fn ngx_exiting() -> bool {
+    // SAFETY: both statics are always initialized. ngx_exiting is written by the main thread
+    // between events, and ngx_terminate by a signal handler, so the reads must not be cached.
+    unsafe {
+        (&raw const nginx_sys::ngx_terminate).read_volatile() != 0
+            || (&raw const nginx_sys::ngx_exiting).read_volatile() != 0
+    }
+}
