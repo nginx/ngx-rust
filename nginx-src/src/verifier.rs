@@ -1,6 +1,5 @@
 use std::ffi::OsString;
-use std::fs::{self, Permissions};
-use std::os::unix::fs::PermissionsExt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::{env, io};
 
@@ -31,6 +30,7 @@ impl SignatureVerifier {
             fs::create_dir_all(&gnupghome)?;
         }
 
+        #[cfg(unix)]
         change_permissions_recursively(gnupghome.as_path(), 0o700, 0o600)?;
 
         Ok(Self { gnupghome })
@@ -83,14 +83,17 @@ impl SignatureVerifier {
     }
 }
 
+#[cfg(unix)]
 fn change_permissions_recursively(
     path: &Path,
     dir_mode: u32,
     file_mode: u32,
 ) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
     if path.is_dir() {
         // Set directory permissions to 700
-        fs::set_permissions(path, Permissions::from_mode(dir_mode))?;
+        fs::set_permissions(path, std::fs::Permissions::from_mode(dir_mode))?;
 
         for entry in fs::read_dir(path)? {
             let entry = entry?;
@@ -100,7 +103,7 @@ fn change_permissions_recursively(
         }
     } else {
         // Set file permissions to 600
-        fs::set_permissions(path, Permissions::from_mode(file_mode))?;
+        fs::set_permissions(path, std::fs::Permissions::from_mode(file_mode))?;
     }
 
     Ok(())
